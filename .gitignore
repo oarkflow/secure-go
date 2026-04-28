@@ -1,0 +1,8 @@
+storage
+*.fiber.gz
+.idea
+node_modules
+.gocache
+.gomodcache
+.DS_Store
+.codex
