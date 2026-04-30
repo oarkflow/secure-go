@@ -19,7 +19,7 @@ func NewGateMiddleware(gate *security.Gatekeeper) *GateMiddleware {
 func (gm *GateMiddleware) Handle() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if gm == nil || gm.gate == nil {
-			return respondNotFound(c)
+			return respondNotFound(c, "gate_not_configured", "secure gate middleware is not configured")
 		}
 		headers := normalizeHeaders(c.GetReqHeaders())
 		capability, err := gm.gate.Evaluate(security.GateRequest{
@@ -29,7 +29,7 @@ func (gm *GateMiddleware) Handle() fiber.Handler {
 			RemoteAddr: c.IP(),
 		})
 		if err != nil {
-			return respondNotFound(c)
+			return respondNotFound(c, "gate_evaluation_failed", err.Error())
 		}
 		if capability != nil {
 			c.Locals("capability_token", capability.Token)

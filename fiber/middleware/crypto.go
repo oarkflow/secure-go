@@ -86,20 +86,20 @@ func (cm *CryptoMiddleware) Decrypt() fiber.Handler {
 		sessionID := c.Get(cm.headers.SessionID)
 		if sessionID == "" {
 			cm.logEvent(security.AuditEventDecryptFailure, "", "", nil, "missing session header", fmt.Errorf("missing session"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_missing_session_header", "missing secure session header")
 		}
 
 		session, exists := cm.sessionManager.GetSession(sessionID)
 		if !exists {
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, "", nil, "session not found", fmt.Errorf("session invalid"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_session_not_found", "secure session not found")
 		}
 
 		fingerprint := clientFingerprint(c)
 		if !security.VerifySessionFingerprint(session.Metadata, fingerprint) {
 			cm.sessionManager.DeleteSession(sessionID)
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], nil, "fingerprint mismatch", fmt.Errorf("session fingerprint mismatch"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_fingerprint_mismatch", "secure session fingerprint mismatch")
 		}
 
 		var userCtx *security.UserContext
@@ -109,19 +109,19 @@ func (cm *CryptoMiddleware) Decrypt() fiber.Handler {
 				ctx, err := cm.policy.UserAuthenticator.Validate(token)
 				if err != nil {
 					cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], nil, "user token invalid", err)
-					return respondNotFound(c)
+					return respondNotFound(c, "decrypt_user_token_invalid", err.Error())
 				}
 				userCtx = ctx
 			} else if cm.policy.RequireUser {
 				userCtx = security.ExtractUserContext(session.Metadata)
 				if userCtx == nil {
 					cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], nil, "missing user token", fmt.Errorf("user token missing"))
-					return respondNotFound(c)
+					return respondNotFound(c, "decrypt_user_token_missing", "user token missing")
 				}
 			}
 		} else if cm.policy != nil && cm.policy.RequireUser {
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], nil, "user verification disabled", fmt.Errorf("user verification disabled"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_user_verification_unavailable", "user verification is required but no authenticator is configured")
 		} else {
 			userCtx = security.ExtractUserContext(session.Metadata)
 		}
@@ -151,23 +151,23 @@ func (cm *CryptoMiddleware) Decrypt() fiber.Handler {
 				return c.Next()
 			}
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], userCtx, "empty body", fmt.Errorf("empty body"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_empty_body", "encrypted request body is empty")
 		}
 		if len(body) > MaxMessageSize {
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], userCtx, "payload too large", fmt.Errorf("payload too large"))
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_payload_too_large", "encrypted request body exceeds maximum size")
 		}
 
 		var encMsg crypto.EncryptedMessage
 		if err := json.Unmarshal(body, &encMsg); err != nil {
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], userCtx, "invalid envelope", err)
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_invalid_envelope", err.Error())
 		}
 
 		plaintext, err := session.Decrypt(&encMsg)
 		if err != nil {
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], userCtx, "decrypt failure", err)
-			return respondNotFound(c)
+			return respondNotFound(c, "decrypt_failed", err.Error())
 		}
 
 		attachContext(plaintext)
@@ -199,7 +199,7 @@ func (cm *CryptoMiddleware) Encrypt() fiber.Handler {
 		// Get session from context
 		session, ok := c.Locals("session").(*crypto.Session)
 		if !ok || session == nil {
-			return respondNotFound(c)
+			return respondNotFound(c, "encrypt_session_missing", "secure session is missing from request context")
 		}
 
 		// Get the response body that was written
@@ -268,7 +268,7 @@ func (cm *CryptoMiddleware) Handshake() fiber.Handler {
 		var req crypto.HandshakeRequest
 		if err := c.Bind().Body(&req); err != nil {
 			cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "invalid payload", err)
-			return respondNotFound(c)
+			return respondNotFound(c, "handshake_invalid_payload", err.Error())
 		}
 
 		if cm.policy != nil {
@@ -280,19 +280,19 @@ func (cm *CryptoMiddleware) Handshake() fiber.Handler {
 			delta := time.Since(ts)
 			if delta > skew || delta < -skew {
 				cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "timestamp out of range", fmt.Errorf("timestamp skew"))
-				return respondNotFound(c)
+				return respondNotFound(c, "handshake_timestamp_skew", "handshake timestamp outside allowed skew")
 			}
 		}
 
 		if cm.policy != nil && cm.policy.RequireDevice {
 			if req.DeviceID == "" || len(req.DeviceSignature) == 0 {
 				cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "missing device identity", fmt.Errorf("missing device"))
-				return respondNotFound(c)
+				return respondNotFound(c, "handshake_device_missing", "device id or device signature is missing")
 			}
 			payload := security.DeviceAuthenticationPayload(req.ClientPublicKey, req.Timestamp)
 			if err := cm.policy.DeviceRegistry.Validate(req.DeviceID, req.DeviceSignature, payload); err != nil {
 				cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "device validation failed", err)
-				return respondNotFound(c)
+				return respondNotFound(c, "handshake_device_invalid", err.Error())
 			}
 		}
 
@@ -301,19 +301,19 @@ func (cm *CryptoMiddleware) Handshake() fiber.Handler {
 			if req.UserToken == "" {
 				if cm.policy.RequireUser {
 					cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "missing user token", fmt.Errorf("missing user token"))
-					return respondNotFound(c)
+					return respondNotFound(c, "handshake_user_token_missing", "user token missing")
 				}
 			} else {
 				ctx, err := cm.policy.UserAuthenticator.Validate(req.UserToken)
 				if err != nil {
 					cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "user token invalid", err)
-					return respondNotFound(c)
+					return respondNotFound(c, "handshake_user_token_invalid", err.Error())
 				}
 				userCtx = ctx
 			}
 		} else if cm.policy != nil && cm.policy.RequireUser {
 			cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, nil, "user verification disabled", fmt.Errorf("user verification disabled"))
-			return respondNotFound(c)
+			return respondNotFound(c, "handshake_user_verification_unavailable", "user verification is required but no authenticator is configured")
 		}
 
 		metadata := make(map[string]string)
@@ -334,7 +334,7 @@ func (cm *CryptoMiddleware) Handshake() fiber.Handler {
 		sessionID, err := cm.sessionManager.CreateSession(req.ClientPublicKey, metadata)
 		if err != nil {
 			cm.logEvent(security.AuditEventHandshakeFailure, "", req.DeviceID, userCtx, "session creation failed", err)
-			return respondNotFound(c)
+			return respondNotFound(c, "handshake_session_create_failed", err.Error())
 		}
 
 		nowTime := time.Now()
