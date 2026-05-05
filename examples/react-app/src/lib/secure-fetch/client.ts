@@ -55,8 +55,15 @@ function normalizeGateSecrets(gateSecrets?: GateSecret[]): GateSecret[] {
 		.filter((entry) => entry.id && !Number.isNaN(entry._notBeforeMs) && !Number.isNaN(entry._expiresAtMs))
 		.filter((entry) => entry._notBeforeMs <= now && now <= entry._expiresAtMs)
 		.sort((a, b) => b._notBeforeMs - a._notBeforeMs)
-		.map(({ _notBeforeMs, _expiresAtMs, ...entry }) => entry)
-}
+		.map((entry) => ({
+			id: entry.id,
+			secret: entry.secret,
+			notBefore: entry.notBefore,
+			not_before: entry.not_before,
+			expiresAt: entry.expiresAt,
+			expires_at: entry.expires_at,
+		}))
+	}
 
 function normalizeLabConfig(labConfig?: LabConfig | null): LabConfig | null {
 	if (!labConfig) {

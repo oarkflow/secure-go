@@ -10,12 +10,14 @@ import (
 
 // StatelessAuthMiddleware provides stateless JWT authentication
 type StatelessAuthMiddleware struct {
-	auth       *security.StatelessAuthenticator
-	cookieName string
+	auth         *security.StatelessAuthenticator
+	cookieName   string
+	trustedProxy security.TrustedProxyConfig
 }
 
 type StatelessAuthConfig struct {
-	CookieName string
+	CookieName   string
+	TrustedProxy security.TrustedProxyConfig
 }
 
 // NewStatelessAuthMiddleware creates a new stateless auth middleware
@@ -29,8 +31,9 @@ func NewStatelessAuthMiddlewareWithConfig(auth *security.StatelessAuthenticator,
 		cookieName = "securehttp_access"
 	}
 	return &StatelessAuthMiddleware{
-		auth:       auth,
-		cookieName: cookieName,
+		auth:         auth,
+		cookieName:   cookieName,
+		trustedProxy: cfg.TrustedProxy,
 	}
 }
 
@@ -44,7 +47,7 @@ func (sam *StatelessAuthMiddleware) Verify() fiber.Handler {
 
 		// Compute current fingerprint
 		fingerprint := security.ComputeSessionFingerprint(
-			c.IP(),
+			clientIP(c, sam.trustedProxy),
 			string(c.RequestCtx().UserAgent()),
 		)
 

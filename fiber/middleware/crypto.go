@@ -29,6 +29,7 @@ type Config struct {
 	Policy               *security.SecurityPolicy
 	Headers              security.HeaderNames
 	SessionManagerConfig crypto.SessionManagerConfig
+	TrustedProxy         security.TrustedProxyConfig
 }
 
 // CryptoMiddleware handles encryption/decryption for Fiber
@@ -36,6 +37,7 @@ type CryptoMiddleware struct {
 	sessionManager *crypto.SessionManager
 	policy         *security.SecurityPolicy
 	headers        security.HeaderNames
+	trustedProxy   security.TrustedProxyConfig
 }
 
 // NewCryptoMiddleware creates a new crypto middleware
@@ -72,6 +74,7 @@ func NewCryptoMiddlewareWithConfig(cfg Config) (*CryptoMiddleware, error) {
 		sessionManager: sm,
 		policy:         policy,
 		headers:        headers,
+		trustedProxy:   cfg.TrustedProxy,
 	}, nil
 }
 
@@ -95,7 +98,7 @@ func (cm *CryptoMiddleware) Decrypt() fiber.Handler {
 			return respondNotFound(c, "decrypt_session_not_found", "secure session not found")
 		}
 
-		fingerprint := clientFingerprint(c)
+		fingerprint := clientFingerprint(c, cm.trustedProxy)
 		if !security.VerifySessionFingerprint(session.Metadata, fingerprint) {
 			cm.sessionManager.DeleteSession(sessionID)
 			cm.logEvent(security.AuditEventDecryptFailure, sessionID, session.Metadata[security.MetadataDeviceID], nil, "fingerprint mismatch", fmt.Errorf("session fingerprint mismatch"))
@@ -323,7 +326,7 @@ func (cm *CryptoMiddleware) Handshake() fiber.Handler {
 		if userCtx != nil {
 			security.AttachUserContext(metadata, userCtx)
 		}
-		fingerprint := clientFingerprint(c)
+		fingerprint := clientFingerprint(c, cm.trustedProxy)
 		if fingerprint != "" {
 			security.StoreSessionFingerprint(metadata, fingerprint)
 		}
@@ -368,13 +371,6 @@ func (cm *CryptoMiddleware) logEvent(eventType security.AuditEventType, sessionI
 		evt.UserID = userCtx.ID
 	}
 	cm.policy.Logger.Record(evt)
-}
-
-func clientFingerprint(c fiber.Ctx) string {
-	if c == nil {
-		return ""
-	}
-	return security.ComputeSessionFingerprint(c.IP(), string(c.RequestCtx().UserAgent()))
 }
 
 // fiber:context-methods migrated

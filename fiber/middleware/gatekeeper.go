@@ -7,12 +7,21 @@ import (
 
 // GateMiddleware enforces the pre-routing crypto gate.
 type GateMiddleware struct {
-	gate *security.Gatekeeper
+	gate         *security.Gatekeeper
+	trustedProxy security.TrustedProxyConfig
+}
+
+type GateMiddlewareConfig struct {
+	TrustedProxy security.TrustedProxyConfig
 }
 
 // NewGateMiddleware wires a gatekeeper instance into Fiber.
 func NewGateMiddleware(gate *security.Gatekeeper) *GateMiddleware {
 	return &GateMiddleware{gate: gate}
+}
+
+func NewGateMiddlewareWithConfig(gate *security.Gatekeeper, cfg GateMiddlewareConfig) *GateMiddleware {
+	return &GateMiddleware{gate: gate, trustedProxy: cfg.TrustedProxy}
 }
 
 // Handle validates gate headers and short-circuits on failure.
@@ -26,7 +35,7 @@ func (gm *GateMiddleware) Handle() fiber.Handler {
 			Method:     c.Method(),
 			Path:       string(c.Request().URI().Path()),
 			Headers:    headers,
-			RemoteAddr: c.IP(),
+			RemoteAddr: clientIP(c, gm.trustedProxy),
 		})
 		if err != nil {
 			return respondNotFound(c, "gate_evaluation_failed", err.Error())

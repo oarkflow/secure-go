@@ -140,7 +140,10 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 		Logger:            auditLogger,
 	}
 
-	cryptoMiddleware, err := httpmw.NewCryptoMiddleware(policy)
+	cryptoMiddleware, err := httpmw.NewCryptoMiddlewareWithConfig(httpmw.Config{
+		Policy:       policy,
+		TrustedProxy: trustedProxyFromConfig(cfg),
+	})
 	if err != nil {
 		return fail(fmt.Errorf("initialize crypto middleware: %w", err))
 	}
@@ -165,9 +168,12 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 		deps:       deps,
 		listenAddr: listenAddr,
 		uploads:    newUploadPolicy(cfg.Uploads),
-		gate:       httpmw.NewGateMiddleware(gatekeeper),
+		gate: httpmw.NewGateMiddlewareWithConfig(gatekeeper, httpmw.GateMiddlewareConfig{
+			TrustedProxy: trustedProxyFromConfig(cfg),
+		}),
 		auth: httpmw.NewStatelessAuthMiddlewareWithConfig(statelessAuth, httpmw.StatelessAuthConfig{
-			CookieName: cfg.Auth.SessionCookie.Name,
+			CookieName:   cfg.Auth.SessionCookie.Name,
+			TrustedProxy: trustedProxyFromConfig(cfg),
 		}),
 		csrf: httpmw.NewCSRFMiddleware(httpmw.CSRFConfig{
 			Enabled:    cfg.Auth.CSRF.Enabled,

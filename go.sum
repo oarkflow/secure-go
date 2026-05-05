@@ -18,8 +18,8 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.22 h1:j8l17JJ9i6VGPUFUYoTUKPSgKe/83EYU2zBC7YNKMw4=
 github.com/mattn/go-isatty v0.0.22/go.mod h1:ZXfXG4SQHsB/w3ZeOYbR0PrPwLy+n6xiMrJlRFqopa4=
-github.com/oarkflow/secure-http v0.0.2 h1:x4d3TBvtRSDh6WCWlArpky9klewDIXFUcMoblwIsnDs=
-github.com/oarkflow/secure-http v0.0.2/go.mod h1:13il7f73mDVasmgQpdjsInwJxGkXJFcFcudEbFrfmSE=
+github.com/oarkflow/secure-http v0.0.3 h1:1ffZLdJrO9vjv0f0f4zuK2SUvwUCMB9cYkmQWmmvclM=
+github.com/oarkflow/secure-http v0.0.3/go.mod h1:13il7f73mDVasmgQpdjsInwJxGkXJFcFcudEbFrfmSE=
 github.com/philhofer/fwd v1.2.0 h1:e6DnBTl7vGY+Gz322/ASL4Gyp1FspeMvx1RNDoToZuM=
 github.com/philhofer/fwd v1.2.0/go.mod h1:RqIHx9QI14HlwKwm98g9Re5prTQ6LdeRQn+gXJFxsJM=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=

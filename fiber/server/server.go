@@ -434,7 +434,7 @@ func handleSessionState() fiber.Handler {
 		}
 		sessionID, _ := c.Locals("session_id").(string)
 		deviceID, _ := c.Locals("device_id").(string)
-		fingerprintMatch := security.VerifySessionFingerprint(session.Metadata, currentFingerprint(c))
+		fingerprintMatch := security.VerifySessionFingerprint(session.Metadata, currentFingerprint(c, nil))
 		expiresAt := session.CreatedAt.Add(session.SessionTTL)
 		if session.SessionTTL <= 0 {
 			expiresAt = session.CreatedAt.Add(crypto.SessionTimeout)
@@ -523,7 +523,7 @@ func handleLogout(sessionManager *crypto.SessionManager, auditLogger security.Au
 			"issued_at":      session.CreatedAt,
 			"terminated_at":  time.Now(),
 			"lifetime_secs":  time.Since(session.CreatedAt).Seconds(),
-			"fingerprint_ok": security.VerifySessionFingerprint(session.Metadata, currentFingerprint(c)),
+			"fingerprint_ok": security.VerifySessionFingerprint(session.Metadata, currentFingerprint(c, nil)),
 		})
 	}
 }
@@ -910,11 +910,11 @@ func normalizePrefix(prefix string) string {
 	return prefix
 }
 
-func currentFingerprint(c fiber.Ctx) string {
+func currentFingerprint(c fiber.Ctx, cfg *config.ServerConfig) string {
 	if c == nil {
 		return ""
 	}
-	return security.ComputeSessionFingerprint(c.IP(), string(c.RequestCtx().UserAgent()))
+	return security.ComputeSessionFingerprint(httpmw.ClientIP(c, trustedProxyFromConfig(cfg)), string(c.RequestCtx().UserAgent()))
 }
 
 func userID(ctx *security.UserContext) string {
@@ -992,13 +992,13 @@ func IssueAuthSession(c fiber.Ctx, deps Dependencies, userID, deviceID string, r
 		userID,
 		deviceID,
 		roles,
-		currentFingerprint(c),
+		currentFingerprint(c, deps.Config),
 		enriched,
 	)
 	if err != nil {
 		return nil, err
 	}
-	setSessionCookie(c, deps.Config.Auth.SessionCookie, accessToken, deps.Authenticator)
+	setSessionCookie(c, deps.Config, accessToken, deps.Authenticator)
 	setCSRFCookie(c, deps.Config.Auth.CSRF, csrfToken)
 	return &AuthSession{
 		AccessToken:  accessToken,
@@ -1037,22 +1037,22 @@ func randomCSRFToken(size int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-func setSessionCookie(c fiber.Ctx, cfg config.SessionCookieConfig, accessToken string, auth *security.StatelessAuthenticator) {
-	if c == nil || !cfg.Enabled || strings.TrimSpace(accessToken) == "" {
+func setSessionCookie(c fiber.Ctx, cfg *config.ServerConfig, accessToken string, auth *security.StatelessAuthenticator) {
+	if c == nil || cfg == nil || !cfg.Auth.SessionCookie.Enabled || strings.TrimSpace(accessToken) == "" {
 		return
 	}
 	expiresAt := time.Now().Add(15 * time.Minute)
-	if claims, err := auth.ValidateToken(accessToken, "access", currentFingerprint(c)); err == nil && claims.ExpiresAt > 0 {
+	if claims, err := auth.ValidateToken(accessToken, "access", currentFingerprint(c, cfg)); err == nil && claims.ExpiresAt > 0 {
 		expiresAt = time.Unix(claims.ExpiresAt, 0)
 	}
 	c.Cookie(&fiber.Cookie{
-		Name:     cfg.Name,
+		Name:     cfg.Auth.SessionCookie.Name,
 		Value:    accessToken,
-		Path:     cookiePath(cfg.Path),
-		Domain:   strings.TrimSpace(cfg.Domain),
-		HTTPOnly: cfg.HTTPOnly,
-		Secure:   cfg.Secure,
-		SameSite: parseSameSite(cfg.SameSite),
+		Path:     cookiePath(cfg.Auth.SessionCookie.Path),
+		Domain:   strings.TrimSpace(cfg.Auth.SessionCookie.Domain),
+		HTTPOnly: cfg.Auth.SessionCookie.HTTPOnly,
+		Secure:   cfg.Auth.SessionCookie.Secure,
+		SameSite: parseSameSite(cfg.Auth.SessionCookie.SameSite),
 		Expires:  expiresAt,
 	})
 }

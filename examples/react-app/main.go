@@ -21,6 +21,7 @@ import (
 
 	httpmw "github.com/oarkflow/secure-go/fiber/middleware"
 	httpserver "github.com/oarkflow/secure-go/fiber/server"
+	"github.com/oarkflow/secure-http/pkg/config"
 	"github.com/oarkflow/secure-http/pkg/security"
 )
 
@@ -159,15 +160,23 @@ func serverAddr(override string, runtime *httpserver.Runtime) string {
 	return runtime.ListenAddr()
 }
 
-func browserBaseURL(c fiber.Ctx, listenAddr string) string {
-	if c != nil {
-		if forwardedProto := strings.TrimSpace(c.Get("X-Forwarded-Proto")); forwardedProto != "" {
-			if forwardedHost := strings.TrimSpace(c.Get("X-Forwarded-Host")); forwardedHost != "" {
-				return forwardedProto + "://" + forwardedHost
-			}
+func browserBaseURL(c fiber.Ctx, cfg *config.ServerConfig) string {
+	if c != nil && cfg != nil && cfg.Proxy.TrustForwardedHost && requestFromTrustedProxy(c, cfg.Proxy.TrustedCIDRs) {
+		forwardedProtoHeader := strings.TrimSpace(cfg.Proxy.ForwardedProtoHeader)
+		if forwardedProtoHeader == "" {
+			forwardedProtoHeader = "X-Forwarded-Proto"
+		}
+		forwardedProto := strings.TrimSpace(c.Get(forwardedProtoHeader))
+		forwardedHost := strings.TrimSpace(c.Get("X-Forwarded-Host"))
+		if forwardedProto != "" && forwardedHost != "" {
+			return forwardedProto + "://" + forwardedHost
 		}
 	}
 
+	listenAddr := ""
+	if cfg != nil {
+		listenAddr = cfg.ListenAddr
+	}
 	listenAddr = strings.TrimSpace(listenAddr)
 	if listenAddr == "" {
 		if c != nil {
@@ -197,9 +206,46 @@ func browserBaseURL(c fiber.Ctx, listenAddr string) string {
 	return "http://" + host
 }
 
+func requestFromTrustedProxy(c fiber.Ctx, trustedCIDRs []string) bool {
+	if c == nil || len(trustedCIDRs) == 0 {
+		return false
+	}
+	remote := strings.TrimSpace(c.RequestCtx().RemoteAddr().String())
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		remote = host
+	}
+	remote = strings.Trim(remote, "[]")
+	remoteIP := net.ParseIP(remote)
+	if remoteIP == nil {
+		return false
+	}
+	for _, raw := range trustedCIDRs {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if ip := net.ParseIP(raw); ip != nil && ip.Equal(remoteIP) {
+			return true
+		}
+		_, network, err := net.ParseCIDR(raw)
+		if err == nil && network.Contains(remoteIP) {
+			return true
+		}
+	}
+	return false
+}
+
 func registerAuthRoutes(app fiber.Router, deps httpserver.Dependencies, accounts map[string]account) {
+	trustedProxy := security.TrustedProxyConfig{}
+	if deps.Config != nil {
+		trustedProxy = security.TrustedProxyConfig{
+			TrustedCIDRs:       append([]string{}, deps.Config.Proxy.TrustedCIDRs...),
+			ForwardedForHeader: deps.Config.Proxy.ForwardedForHeader,
+		}
+	}
 	jwt := httpmw.NewStatelessAuthMiddlewareWithConfig(deps.Authenticator, httpmw.StatelessAuthConfig{
-		CookieName: deps.Config.Auth.SessionCookie.Name,
+		CookieName:   deps.Config.Auth.SessionCookie.Name,
+		TrustedProxy: trustedProxy,
 	})
 	csrf := httpmw.NewCSRFMiddleware(httpmw.CSRFConfig{
 		Enabled:    deps.Config.Auth.CSRF.Enabled,
@@ -274,7 +320,7 @@ func registerAuthRoutes(app fiber.Router, deps httpserver.Dependencies, accounts
 		}
 
 		return c.JSON(httpserver.BuildBrowserLoginResponse(deps.Config, session, acc.UserID, httpserver.BrowserLoginResponseOptions{
-			BaseURL:       browserBaseURL(c, deps.Config.ListenAddr),
+			BaseURL:       browserBaseURL(c, deps.Config),
 			BootstrapPath: "/auth/bootstrap",
 			HandshakePath: "/handshake",
 		}))
@@ -282,7 +328,7 @@ func registerAuthRoutes(app fiber.Router, deps httpserver.Dependencies, accounts
 
 	app.Post("/auth/bootstrap", jwt.Verify(), csrf.Verify(), func(c fiber.Ctx) error {
 		payload, err := httpserver.BuildBrowserBootstrap(c, deps, httpserver.BrowserBootstrapOptions{
-			BaseURL:       browserBaseURL(c, deps.Config.ListenAddr),
+			BaseURL:       browserBaseURL(c, deps.Config),
 			HandshakePath: "/handshake",
 			RestoreDevice: func(c fiber.Ctx, deps httpserver.Dependencies, deviceID string) error {
 				return deps.DeviceRegistry.Register(deviceID, deriveDeviceSecret(deviceID))
@@ -435,8 +481,20 @@ func seedAccounts() (map[string]account, error) {
 		Roles     []string
 	}
 	seeds := []seed{
-		{Username: "alice", UserID: "todo-alice", Password: "alice-password", UserToken: "todo-user-token-alice", Roles: []string{"todo-user"}},
-		{Username: "bob", UserID: "todo-bob", Password: "bob-password", UserToken: "todo-user-token-bob", Roles: []string{"todo-user"}},
+		{
+			Username:  "alice",
+			UserID:    "todo-alice",
+			Password:  envOrDefault("SECURE_HTTP_ALICE_PASSWORD", "alice-password"),
+			UserToken: envOrDefault("SECURE_HTTP_ALICE_USER_TOKEN", "todo-user-token-alice"),
+			Roles:     []string{"todo-user"},
+		},
+		{
+			Username:  "bob",
+			UserID:    "todo-bob",
+			Password:  envOrDefault("SECURE_HTTP_BOB_PASSWORD", "bob-password"),
+			UserToken: envOrDefault("SECURE_HTTP_BOB_USER_TOKEN", "todo-user-token-bob"),
+			Roles:     []string{"todo-user"},
+		},
 	}
 	accounts := make(map[string]account, len(seeds))
 	for _, item := range seeds {
@@ -456,6 +514,13 @@ func seedAccounts() (map[string]account, error) {
 		accounts[strings.ToLower(item.UserID)] = acc
 	}
 	return accounts, nil
+}
+
+func envOrDefault(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func deriveDeviceSecret(deviceID string) []byte {

@@ -64,6 +64,21 @@ go run ./examples/react-app \
 
 Use `config.dev.json` for local HTTP development and `config.production.json` as the strict HTTPS deployment template.
 
+The production template reads secret material from environment variables and will fail fast if they are unset or too short. Set at least:
+
+```bash
+export SECURE_HTTP_JWT_SIGNING_KEY="$(openssl rand -base64 48)"
+export SECURE_HTTP_GATE_SECRET="base64:$(openssl rand -base64 32)"
+export SECURE_HTTP_CAPABILITY_TOKEN="$(openssl rand -base64 48)"
+export SECURE_HTTP_SEED_DEVICE_SECRET="$(openssl rand -base64 48)"
+export SECURE_HTTP_ALICE_USER_TOKEN="$(openssl rand -base64 48)"
+export SECURE_HTTP_BOB_USER_TOKEN="$(openssl rand -base64 48)"
+export SECURE_HTTP_ALICE_PASSWORD="replace-with-a-real-password"
+export SECURE_HTTP_BOB_PASSWORD="replace-with-a-real-password"
+```
+
+Before deploying, replace `https://app.example.com` in `config.production.json` and narrow `proxy.trusted_cidrs` to your actual reverse proxy or load balancer addresses. Forwarded host/proto headers are ignored unless the request came through one of those trusted CIDRs.
+
 ## Run the PHP Backend
 
 There is also a Composer-based PHP demo server in `examples/php-server`.

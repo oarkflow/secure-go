@@ -5,9 +5,8 @@ REACT_APP_WASM_DIR := $(REACT_APP_DIR)/public
 REACT_APP_WASM_RUNTIME_DIR := $(REACT_APP_DIR)/src/lib/secure-fetch
 REACT_APP_WASM_ENTRY := ./$(REACT_APP_DIR)/wasm
 REACT_APP_SERVER_ENTRY := ./$(REACT_APP_DIR)
-SECURE_HTTP_MODULE_DIR := $(shell go list -m -f '{{.Dir}}' github.com/oarkflow/secure-http 2>/dev/null)
-TODO_SERVER_CONFIG ?= $(SECURE_HTTP_MODULE_DIR)/config.dev.json
-TODO_SERVER_PROD_CONFIG ?= $(SECURE_HTTP_MODULE_DIR)/config.production.json
+TODO_SERVER_CONFIG ?= $(REACT_APP_DIR)/config.dev.json
+TODO_SERVER_PROD_CONFIG ?= $(REACT_APP_DIR)/config.production.json
 
 # Known wasm_exec.js locations (ordered by priority)
 WASM_EXEC_PATHS := \
