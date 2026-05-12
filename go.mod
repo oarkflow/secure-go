@@ -4,7 +4,7 @@ go 1.26.1
 
 require (
 	github.com/gofiber/fiber/v3 v3.2.0
-	github.com/oarkflow/secure-http v0.0.4
+	github.com/oarkflow/secure-http v0.0.5
 	golang.org/x/crypto v0.50.0
 )
 
